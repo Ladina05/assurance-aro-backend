@@ -22,7 +22,6 @@ build/
 Thumbs.db
 
 # Prisma generated files
-prisma/migrations/
 prisma/dev.db
 prisma/.env
 

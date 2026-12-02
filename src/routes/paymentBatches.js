@@ -148,6 +148,8 @@ router.post('/', authenticate, requireRole(['ADMIN', 'INSERTEUR']), async (req, 
             montant: facture.montant,
             typeCompteur: [facture.sousCompteur.typeCompteur],
             numeroCompteur: [facture.sousCompteur.numeroCompteur],
+            mois: facture.mois,
+            annee: facture.annee,
             compteurId: facture.sousCompteur.compteurId,
             compteur: facture.sousCompteur.compteur
           };
@@ -166,6 +168,17 @@ router.post('/', authenticate, requireRole(['ADMIN', 'INSERTEUR']), async (req, 
             numeroFacture: numeroFacture,
             numeroCompteur: factureGroupe.numeroCompteur.join(' / '),
             typeCompteur: factureGroupe.typeCompteur.join(' / '),
+            mois: factureGroupe.mois,
+            annee: factureGroupe.annee,
+            compteurQuartier: factureGroupe.compteur.quartier,
+            compteurLocalisation: factureGroupe.compteur.localisation,
+            compteurCodeImmeuble: factureGroupe.compteur.codeImmeuble,
+            compteurCodeLocal: factureGroupe.compteur.codeLocal,
+            compteurNomPropriete: factureGroupe.compteur.nomPropriete,
+            compteurTypeBien: factureGroupe.compteur.typeBien,
+            compteurProvince: factureGroupe.compteur.province,
+            compteurAdresse: factureGroupe.compteur.adresse,
+            compteurRg: factureGroupe.compteur.rg,
             compteurId: factureGroupe.compteurId,
             batchId: newBatch.id
           }
@@ -213,56 +226,26 @@ router.get('/:id', authenticate, async (req, res) => {
             compteur: true
           }
         },
-        factures: {
-          include: {
-            sousCompteur: {
-              include: {
-                compteur: true
-              }
-            }
-          }
-        }
       }
     });
 
     if (!batch) return res.status(404).json({ message: 'Batch non trouvé' });
 
-    if (batch.factures && batch.factures.length > 0) {
-      const groupedPayments = Object.values(
-        batch.factures.reduce((acc, facture) => {
-          const key = facture.numeroFacture || `nofacture-${facture.id}`;
-          if (!acc[key]) {
-            acc[key] = {
-              id: facture.id,
-              numeroFacture: facture.numeroFacture,
-              montant: facture.montant,
-              mois: facture.mois,
-              annee: facture.annee,
-              typeCompteur: [facture.sousCompteur.typeCompteur],
-              numeroCompteur: [facture.sousCompteur.numeroCompteur],
-              compteurId: facture.sousCompteur.compteurId,
-              compteur: facture.sousCompteur.compteur
-            };
-          } else {
-            acc[key].montant += facture.montant;
-            acc[key].typeCompteur.push(facture.sousCompteur.typeCompteur);
-            acc[key].numeroCompteur.push(facture.sousCompteur.numeroCompteur);
-          }
-          return acc;
-        }, {})
-      );
-
-      const response = {
-        ...batch,
-        payments: groupedPayments,
-        total: parseFloat(batch.total)
-      };
-
-      return res.json(response);
-    }
-
     const paymentsWithFloat = batch.payments.map(p => ({
       ...p,
+      compteur: p.compteur || {
+        quartier: p.compteurQuartier,
+        localisation: p.compteurLocalisation,
+        codeImmeuble: p.compteurCodeImmeuble,
+        codeLocal: p.compteurCodeLocal,
+        nomPropriete: p.compteurNomPropriete,
+        typeBien: p.compteurTypeBien,
+        province: p.compteurProvince,
+        adresse: p.compteurAdresse,
+        rg: p.compteurRg
+      },
+      typeCompteur: p.typeCompteur.split(' / '),
+      numeroCompteur: p.numeroCompteur.split(' / '),
       montant: parseFloat(p.montant)
     }));
 

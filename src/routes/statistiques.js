@@ -8,28 +8,23 @@ const { formatMontantFR } = require('../utils/format');
 const router = express.Router();
 
 async function getEvolutionData(rg, annee) {
-  const compteur = await prisma.compteur.findFirst({
-    where: { rg: rg.toString() }
-  });
-
-  if (!compteur) return null;
-
-  const factures = await prisma.facture.findMany({
+  const paiements = await prisma.payment.findMany({
     where: {
-      payee: true,
       annee: parseInt(annee),
-      sousCompteur: {
-        compteurId: compteur.id
-      }
-    },
-    include: {
-      sousCompteur: {
-        include: {
-          compteur: true
-        }
-      }
+      compteurRg: rg.toString()
     }
   });
+
+  const compteurActuel = await prisma.compteur.findFirst({
+    where: { rg: rg.toString() }
+  });
+  if (paiements.length === 0 && !compteurActuel) return null;
+  const compteur = compteurActuel || {
+    rg: paiements[0]?.compteurRg,
+    quartier: paiements[0]?.compteurQuartier,
+    localisation: paiements[0]?.compteurLocalisation,
+    nomPropriete: paiements[0]?.compteurNomPropriete
+  };
 
   const statistiquesMois = {};
   for (let mois = 1; mois <= 12; mois++) {
@@ -40,10 +35,10 @@ async function getEvolutionData(rg, annee) {
     };
   }
 
-  factures.forEach(facture => {
-    const mois = facture.mois;
+  paiements.forEach(paiement => {
+    const mois = paiement.mois;
     if (mois >= 1 && mois <= 12) {
-      statistiquesMois[mois].montant += parseFloat(facture.montant || 0);
+      statistiquesMois[mois].montant += parseFloat(paiement.montant || 0);
     }
   });
 
@@ -103,18 +98,9 @@ router.get('/general', authenticate, async (req, res) => {
     const { annee } = req.query;
     const anneeCourante = annee ? parseInt(annee) : new Date().getFullYear();
 
-    const factures = await prisma.facture.findMany({
+    const paiements = await prisma.payment.findMany({
       where: {
-        payee: true,
         annee: anneeCourante
-      },
-      include: {
-        sousCompteur: {
-          include: {
-            compteur: true
-          }
-        },
-        batch: true
       }
     });
 
@@ -129,10 +115,10 @@ router.get('/general', authenticate, async (req, res) => {
       };
     }
 
-    factures.forEach(facture => {
-      const mois = facture.mois;
+    paiements.forEach(paiement => {
+      const mois = paiement.mois;
       if (mois >= 1 && mois <= 12) {
-        statistiquesMois[mois].montant += parseFloat(facture.montant || 0);
+        statistiquesMois[mois].montant += parseFloat(paiement.montant || 0);
         statistiquesMois[mois].nombreFactures += 1;
       }
     });

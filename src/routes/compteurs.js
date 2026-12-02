@@ -161,12 +161,41 @@ router.put('/:id', authenticate, requireRole(['ADMIN', 'INSERTEUR']), async (req
 router.delete('/:id', authenticate, requireRole(['ADMIN']), async (req, res) => {
   try {
     const id = Number(req.params.id);
-    await prisma.sousCompteur.deleteMany({ where: { compteurId: id } });
-    await prisma.compteur.delete({ where: { id } });
+
+    await prisma.$transaction(async (tx) => {
+      const compteur = await tx.compteur.findUnique({
+        where: { id },
+        select: { id: true }
+      });
+      if (!compteur) {
+        const error = new Error('Compteur non trouvé');
+        error.status = 404;
+        throw error;
+      }
+
+      const sousCompteurs = await tx.sousCompteur.findMany({
+        where: { compteurId: id },
+        select: { id: true }
+      });
+      const sousCompteurIds = sousCompteurs.map(({ id: sousCompteurId }) => sousCompteurId);
+
+      if (sousCompteurIds.length > 0) {
+        await tx.facture.deleteMany({
+          where: { sousCompteurId: { in: sousCompteurIds } }
+        });
+        await tx.sousCompteur.deleteMany({
+          where: { id: { in: sousCompteurIds } }
+        });
+      }
+
+      // ON DELETE SET NULL preserves payment rows and their compteur snapshots.
+      await tx.compteur.delete({ where: { id } });
+    });
+
     res.json({ message: 'Supprimé' });
   } catch (err) {
     console.error(err);
-    res.status(400).json({ message: 'Erreur suppression', detail: err.message });
+    res.status(err.status || 400).json({ message: 'Erreur suppression', detail: err.message });
   }
 });
 
