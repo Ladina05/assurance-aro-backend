@@ -167,16 +167,16 @@ router.post('/', authenticate, requireRole(['ADMIN', 'INSERTEUR']), async (req, 
     const factures = await prisma.facture.findMany({
       where: {
         payee: false,
-        sousCompteur: {
-          compteur: {
+        compteur: {
+          propriete: {
             loue: false
           }
         }
       },
       include: {
-        sousCompteur: {
+        compteur: {
           include: {
-            compteur: true
+            propriete: true
           }
         }
       }
@@ -202,17 +202,17 @@ router.post('/', authenticate, requireRole(['ADMIN', 'INSERTEUR']), async (req, 
           acc[key] = {
             ...facture,
             montant: facture.montant,
-            typeCompteur: [facture.sousCompteur.typeCompteur],
-            numeroCompteur: [facture.sousCompteur.numeroCompteur],
+            typeCompteur: [facture.compteur.typeCompteur],
+            numeroCompteur: [facture.compteur.numeroCompteur],
             mois: facture.mois,
             annee: facture.annee,
-            compteurId: facture.sousCompteur.compteurId,
-            compteur: facture.sousCompteur.compteur
+            proprieteId: facture.compteur.proprieteId,
+            propriete: facture.compteur.propriete
           };
         } else {
           acc[key].montant += facture.montant;
-          acc[key].typeCompteur.push(facture.sousCompteur.typeCompteur);
-          acc[key].numeroCompteur.push(facture.sousCompteur.numeroCompteur);
+          acc[key].typeCompteur.push(facture.compteur.typeCompteur);
+          acc[key].numeroCompteur.push(facture.compteur.numeroCompteur);
         }
         return acc;
       }, {});
@@ -226,16 +226,16 @@ router.post('/', authenticate, requireRole(['ADMIN', 'INSERTEUR']), async (req, 
             typeCompteur: factureGroupe.typeCompteur.join(' / '),
             mois: factureGroupe.mois,
             annee: factureGroupe.annee,
-            compteurQuartier: factureGroupe.compteur.quartier,
-            compteurLocalisation: factureGroupe.compteur.localisation,
-            compteurCodeImmeuble: factureGroupe.compteur.codeImmeuble,
-            compteurCodeLocal: factureGroupe.compteur.codeLocal,
-            compteurNomPropriete: factureGroupe.compteur.nomPropriete,
-            compteurTypeBien: factureGroupe.compteur.typeBien,
-            compteurProvince: factureGroupe.compteur.province,
-            compteurAdresse: factureGroupe.compteur.adresse,
-            compteurRg: factureGroupe.compteur.rg,
-            compteurId: factureGroupe.compteurId,
+            proprieteQuartier: factureGroupe.propriete.quartier,
+            proprieteLocalisation: factureGroupe.propriete.localisation,
+            proprieteCodeImmeuble: factureGroupe.propriete.codeImmeuble,
+            proprieteCodeLocal: factureGroupe.propriete.codeLocal,
+            proprieteNom: factureGroupe.propriete.nomPropriete,
+            proprieteTypeBien: factureGroupe.propriete.typeBien,
+            proprieteProvince: factureGroupe.propriete.province,
+            proprieteAdresse: factureGroupe.propriete.adresse,
+            proprieteRg: factureGroupe.propriete.rg,
+            proprieteId: factureGroupe.proprieteId,
             batchId: newBatch.id
           }
         });
@@ -279,7 +279,7 @@ router.get('/:id', authenticate, async (req, res) => {
       include: {
         payments: {
           include: {
-            compteur: true
+            propriete: true
           }
         },
       }
@@ -289,16 +289,16 @@ router.get('/:id', authenticate, async (req, res) => {
 
     const paymentsWithFloat = batch.payments.map(p => ({
       ...p,
-      compteur: p.compteur || {
-        quartier: p.compteurQuartier,
-        localisation: p.compteurLocalisation,
-        codeImmeuble: p.compteurCodeImmeuble,
-        codeLocal: p.compteurCodeLocal,
-        nomPropriete: p.compteurNomPropriete,
-        typeBien: p.compteurTypeBien,
-        province: p.compteurProvince,
-        adresse: p.compteurAdresse,
-        rg: p.compteurRg
+      propriete: p.propriete || {
+        quartier: p.proprieteQuartier,
+        localisation: p.proprieteLocalisation,
+        codeImmeuble: p.proprieteCodeImmeuble,
+        codeLocal: p.proprieteCodeLocal,
+        nomPropriete: p.proprieteNom,
+        typeBien: p.proprieteTypeBien,
+        province: p.proprieteProvince,
+        adresse: p.proprieteAdresse,
+        rg: p.proprieteRg
       },
       typeCompteur: p.typeCompteur.split(' / '),
       numeroCompteur: p.numeroCompteur.split(' / '),
@@ -325,16 +325,16 @@ router.delete('/:id', authenticate, requireRole(['ADMIN']), async (req, res) => 
           montant: true,
           numeroCompteur: true,
           typeCompteur: true,
-          compteurId: true
+          proprieteId: true
         }
       });
 
       for (const payment of payments) {
-        await tx.sousCompteur.findFirst({
+        await tx.compteur.findFirst({
           where: {
             numeroCompteur: payment.numeroCompteur,
             typeCompteur: payment.typeCompteur,
-            compteurId: payment.compteurId
+            proprieteId: payment.proprieteId
           }
         });
       }

@@ -11,19 +11,19 @@ async function getEvolutionData(rg, annee) {
   const paiements = await prisma.payment.findMany({
     where: {
       annee: parseInt(annee),
-      compteurRg: rg.toString()
+      proprieteRg: rg.toString()
     }
   });
 
-  const compteurActuel = await prisma.compteur.findFirst({
+  const proprieteActuelle = await prisma.propriete.findFirst({
     where: { rg: rg.toString() }
   });
-  if (paiements.length === 0 && !compteurActuel) return null;
-  const compteur = compteurActuel || {
-    rg: paiements[0]?.compteurRg,
-    quartier: paiements[0]?.compteurQuartier,
-    localisation: paiements[0]?.compteurLocalisation,
-    nomPropriete: paiements[0]?.compteurNomPropriete
+  if (paiements.length === 0 && !proprieteActuelle) return null;
+  const propriete = proprieteActuelle || {
+    rg: paiements[0]?.proprieteRg,
+    quartier: paiements[0]?.proprieteQuartier,
+    localisation: paiements[0]?.proprieteLocalisation,
+    nomPropriete: paiements[0]?.proprieteNom
   };
 
   const statistiquesMois = {};
@@ -50,7 +50,7 @@ async function getEvolutionData(rg, annee) {
 
   const totalAnnuel = parseFloat(resultat.reduce((sum, item) => sum + item.montant, 0).toFixed(2));
 
-  return { compteur, resultat, totalAnnuel };
+  return { propriete, resultat, totalAnnuel };
 }
 
 router.get('/evolution', authenticate, async (req, res) => {
@@ -70,15 +70,15 @@ router.get('/evolution', authenticate, async (req, res) => {
       });
     }
 
-    const { compteur, resultat, totalAnnuel } = data;
+    const { propriete, resultat, totalAnnuel } = data;
 
     res.json({
-      compteur: {
-        id: compteur.id,
-        rg: compteur.rg,
-        quartier: compteur.quartier,
-        localisation: compteur.localisation,
-        nomPropriete: compteur.nomPropriete
+      propriete: {
+        id: propriete.id,
+        rg: propriete.rg,
+        quartier: propriete.quartier,
+        localisation: propriete.localisation,
+        nomPropriete: propriete.nomPropriete
       },
       annee: parseInt(annee),
       statistiques: resultat,
@@ -166,12 +166,12 @@ router.get('/evolution/export-excel', authenticate, async (req, res) => {
       });
     }
 
-    const { compteur, resultat, totalAnnuel } = data;
+    const { propriete, resultat, totalAnnuel } = data;
 
     const workbook = new ExcelJS.Workbook();
     const worksheet = workbook.addWorksheet('Évolution des paiements');
 
-    const titre = `Évolution des paiements - ${compteur.quartier} - ${compteur.nomPropriete} - RG: ${compteur.rg} - Année: ${annee}`;
+    const titre = `Évolution des paiements - ${propriete.quartier} - ${propriete.nomPropriete} - RG: ${propriete.rg} - Année: ${annee}`;
 
     worksheet.mergeCells('A1:B1');
     worksheet.getCell('A1').value = titre;
@@ -207,7 +207,7 @@ router.get('/evolution/export-excel', authenticate, async (req, res) => {
     ];
 
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    res.setHeader('Content-Disposition', `attachment; filename=evolution_paiements_${compteur.rg}_${annee}.xlsx`);
+    res.setHeader('Content-Disposition', `attachment; filename=evolution_paiements_${propriete.rg}_${annee}.xlsx`);
 
     await workbook.xlsx.write(res);
     res.end();
@@ -237,17 +237,17 @@ router.get('/evolution/export-pdf', authenticate, async (req, res) => {
       });
     }
 
-    const { compteur, resultat, totalAnnuel } = data;
+    const { propriete, resultat, totalAnnuel } = data;
 
     const doc = new PDFDocument({ margin: 40 });
 
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename=evolution_paiements_${compteur.rg}_${annee}.pdf`);
+    res.setHeader('Content-Disposition', `attachment; filename=evolution_paiements_${propriete.rg}_${annee}.pdf`);
 
     doc.pipe(res);
 
     const titre = `Évolution des paiements - Année ${annee}`;
-    const sousTitre = `${compteur.quartier} - ${compteur.nomPropriete} - RG: ${compteur.rg}`;
+    const sousTitre = `${propriete.quartier} - ${propriete.nomPropriete} - RG: ${propriete.rg}`;
 
     doc.fontSize(18).font('Helvetica-Bold').text(titre, { align: 'center' });
     doc.moveDown(0.5);
