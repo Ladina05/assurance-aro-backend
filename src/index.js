@@ -10,7 +10,7 @@ const paymentBatchesRoutes = require('./routes/paymentBatches');
 const statistiquesRoutes = require('./routes/statistiques');
 
 const app = express();
-const PORT = process.env.PORT || 4000;
+const PORT = process.env.PORT || 5000;
 
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));

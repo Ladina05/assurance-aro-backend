@@ -1,106 +1,162 @@
 const express = require('express');
 const path = require('path');
-const fs = require('fs');
 const prisma = require('../prismaClient');
 const { authenticate, requireRole } = require('../middleware/auth');
-const { upload, uploadDir } = require('../config/upload');
+const { uploadPdf } = require('../config/upload');
 const { writeBatchPdf } = require('../utils/batchPdf');
 
 const router = express.Router();
 
-router.post('/:id/cheque', authenticate, requireRole(['ADMIN', 'INSERTEUR']), upload.single('cheque'), async (req, res) => {
+function getStoredFileName(originalName) {
+  const baseName = path.basename(originalName, path.extname(originalName))
+    .replace(/[^a-zA-Z0-9_-]/g, '_')
+    .slice(0, 80);
+  return `${baseName || 'document'}.pdf`;
+}
+
+async function uploadBatchDocument(req, res, { documentType, filenameField, label }) {
   try {
     const id = Number(req.params.id);
     if (!req.file) return res.status(400).json({ message: 'Fichier manquant' });
 
-    const updated = await prisma.paymentBatch.update({
-      where: { id },
-      data: { chequePdf: req.file.filename }
+    if (!Number.isSafeInteger(id) || id <= 0) {
+      return res.status(400).json({ message: 'Identifiant de lot invalide' });
+    }
+
+    if (!req.file.buffer.subarray(0, 1024).includes(Buffer.from('%PDF-'))) {
+      return res.status(400).json({ message: 'Le fichier fourni n’est pas un PDF valide' });
+    }
+
+    const fileName = getStoredFileName(req.file.originalname);
+    const updated = await prisma.$transaction(async (tx) => {
+      const batch = await tx.paymentBatch.findUnique({
+        where: { id },
+        select: { id: true }
+      });
+      if (!batch) return null;
+
+      await tx.paymentBatchDocument.upsert({
+        where: {
+          batchId_documentType: { batchId: id, documentType }
+        },
+        create: {
+          batchId: id,
+          documentType,
+          fileName,
+          content: req.file.buffer
+        },
+        update: {
+          fileName,
+          content: req.file.buffer
+        }
+      });
+
+      return tx.paymentBatch.update({
+        where: { id },
+        data: { [filenameField]: fileName },
+        select: { id: true, chequePdf: true, recuPdf: true }
+      });
     });
+
+    if (!updated) return res.status(404).json({ message: 'Lot de paiement non trouvé' });
     res.json(updated);
   } catch (err) {
     console.error(err);
-    res.status(500).json({ message: 'Erreur upload chèque', detail: err.message });
+    res.status(500).json({ message: `Erreur upload ${label}`, detail: err.message });
   }
-});
+}
 
-router.get('/:id/cheque', authenticate, async (req, res) => {
+async function downloadBatchDocument(req, res, { documentType, label }) {
   try {
     const id = Number(req.params.id);
-    const batch = await prisma.paymentBatch.findUnique({ where: { id } });
-    if (!batch || !batch.chequePdf) return res.status(404).json({ message: 'Chèque non trouvé' });
+    if (!Number.isSafeInteger(id) || id <= 0) {
+      return res.status(400).json({ message: 'Identifiant de lot invalide' });
+    }
 
-    const filePath = path.join(uploadDir, batch.chequePdf);
-    res.download(filePath);
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({ message: 'Erreur téléchargement chèque', detail: err.message });
-  }
-});
-
-router.delete('/:id/cheque', authenticate, requireRole(['ADMIN']), async (req, res) => {
-  try {
-    const id = Number(req.params.id);
-    const batch = await prisma.paymentBatch.findUnique({ where: { id } });
-    if (!batch || !batch.chequePdf) return res.status(404).json({ message: 'Chèque non trouvé' });
-
-    const filePath = path.join(uploadDir, batch.chequePdf);
-    if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
-
-    await prisma.paymentBatch.update({ where: { id }, data: { chequePdf: null } });
-    res.json({ message: 'Chèque supprimé' });
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({ message: 'Erreur suppression chèque', detail: err.message });
-  }
-});
-
-router.post('/:id/recu', authenticate, requireRole(['ADMIN', 'INSERTEUR']), upload.single('recu'), async (req, res) => {
-  try {
-    const id = Number(req.params.id);
-    if (!req.file) return res.status(400).json({ message: 'Fichier manquant' });
-
-    const updated = await prisma.paymentBatch.update({
-      where: { id },
-      data: { recuPdf: req.file.filename }
+    const document = await prisma.paymentBatchDocument.findUnique({
+      where: { batchId_documentType: { batchId: id, documentType } },
+      select: { fileName: true, content: true }
     });
-    res.json(updated);
+    if (!document) return res.status(404).json({ message: `${label} non trouvé` });
+
+    const content = Buffer.from(document.content);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Length', content.length);
+    res.setHeader('Content-Disposition', `attachment; filename="${document.fileName}"`);
+    res.send(content);
   } catch (err) {
     console.error(err);
-    res.status(500).json({ message: 'Erreur upload reçu', detail: err.message });
+    res.status(500).json({ message: `Erreur téléchargement ${label.toLowerCase()}`, detail: err.message });
   }
-});
+}
 
-router.get('/:id/recu', authenticate, async (req, res) => {
+async function deleteBatchDocument(req, res, { documentType, filenameField, label }) {
   try {
     const id = Number(req.params.id);
-    const batch = await prisma.paymentBatch.findUnique({ where: { id } });
-    if (!batch || !batch.recuPdf) return res.status(404).json({ message: 'Reçu non trouvé' });
+    if (!Number.isSafeInteger(id) || id <= 0) {
+      return res.status(400).json({ message: 'Identifiant de lot invalide' });
+    }
 
-    const filePath = path.join(uploadDir, batch.recuPdf);
-    res.download(filePath);
+    const deleted = await prisma.$transaction(async (tx) => {
+      const document = await tx.paymentBatchDocument.findUnique({
+        where: { batchId_documentType: { batchId: id, documentType } },
+        select: { id: true }
+      });
+      if (!document) return false;
+
+      await tx.paymentBatchDocument.delete({ where: { id: document.id } });
+      await tx.paymentBatch.update({
+        where: { id },
+        data: { [filenameField]: null }
+      });
+      return true;
+    });
+
+    if (!deleted) return res.status(404).json({ message: `${label} non trouvé` });
+    res.json({ message: `${label} supprimé` });
   } catch (err) {
     console.error(err);
-    res.status(500).json({ message: 'Erreur téléchargement reçu', detail: err.message });
+    res.status(500).json({ message: `Erreur suppression ${label.toLowerCase()}`, detail: err.message });
   }
-});
+}
 
-router.delete('/:id/recu', authenticate, requireRole(['ADMIN']), async (req, res) => {
-  try {
-    const id = Number(req.params.id);
-    const batch = await prisma.paymentBatch.findUnique({ where: { id } });
-    if (!batch || !batch.recuPdf) return res.status(404).json({ message: 'Reçu non trouvé' });
+router.post('/:id/cheque', authenticate, requireRole(['ADMIN', 'INSERTEUR']), uploadPdf('cheque'),
+  (req, res) => uploadBatchDocument(req, res, {
+    documentType: 'CHEQUE',
+    filenameField: 'chequePdf',
+    label: 'chèque'
+  })
+);
 
-    const filePath = path.join(uploadDir, batch.recuPdf);
-    if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+router.get('/:id/cheque', authenticate, (req, res) => downloadBatchDocument(req, res, {
+  documentType: 'CHEQUE',
+  label: 'Chèque'
+}));
 
-    await prisma.paymentBatch.update({ where: { id }, data: { recuPdf: null } });
-    res.json({ message: 'Reçu supprimé' });
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({ message: 'Erreur suppression reçu', detail: err.message });
-  }
-});
+router.delete('/:id/cheque', authenticate, requireRole(['ADMIN']), (req, res) => deleteBatchDocument(req, res, {
+  documentType: 'CHEQUE',
+  filenameField: 'chequePdf',
+  label: 'Chèque'
+}));
+
+router.post('/:id/recu', authenticate, requireRole(['ADMIN', 'INSERTEUR']), uploadPdf('recu'),
+  (req, res) => uploadBatchDocument(req, res, {
+    documentType: 'RECU',
+    filenameField: 'recuPdf',
+    label: 'reçu'
+  })
+);
+
+router.get('/:id/recu', authenticate, (req, res) => downloadBatchDocument(req, res, {
+  documentType: 'RECU',
+  label: 'Reçu'
+}));
+
+router.delete('/:id/recu', authenticate, requireRole(['ADMIN']), (req, res) => deleteBatchDocument(req, res, {
+  documentType: 'RECU',
+  filenameField: 'recuPdf',
+  label: 'Reçu'
+}));
 
 router.get('/:id/pdf', authenticate, writeBatchPdf);
 

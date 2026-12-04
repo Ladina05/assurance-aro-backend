@@ -5,10 +5,22 @@ const jwt = require('jsonwebtoken');
 const prisma = require('../prismaClient');
 const nodemailer = require('nodemailer');
 const crypto = require('crypto');
+const fs = require('fs');
+const tls = require('tls');
 const JWT_SECRET = process.env.JWT_SECRET || 'super_secret_key';
 const PASSWORD_RESET_EXPIRY = parseInt(process.env.PASSWORD_RESET_TOKEN_EXPIRY) || 3600000;
+const APPROVABLE_USER_ROLES = ['ADMIN', 'INSERTEUR', 'CLIENT'];
 
-// Configuration email - CORRECTION: createTransport au lieu de createTransporter
+const emailTlsOptions = process.env.EMAIL_CA_CERT_PATH
+  ? {
+      ca: [
+        ...tls.rootCertificates,
+        fs.readFileSync(process.env.EMAIL_CA_CERT_PATH),
+      ],
+      rejectUnauthorized: true,
+    }
+  : undefined;
+
 const transporter = nodemailer.createTransport({
   host: process.env.EMAIL_HOST,
   port: process.env.EMAIL_PORT,
@@ -17,7 +29,39 @@ const transporter = nodemailer.createTransport({
     user: process.env.EMAIL_USER,
     pass: process.env.EMAIL_PASS,
   },
+  ...(emailTlsOptions ? { tls: emailTlsOptions } : {}),
 });
+
+async function sendEmail(mailOptions, successMessage, errorMessage, throwOnError = false) {
+  if (process.env.EMAIL_ENABLED === 'false') {
+    console.info('ℹ️ Envoi email désactivé (EMAIL_ENABLED=false).');
+    return;
+  }
+
+  try {
+    await transporter.sendMail(mailOptions);
+    console.log(successMessage);
+  } catch (error) {
+    console.error(errorMessage, error);
+    if (throwOnError) throw error;
+  }
+}
+
+async function approvePendingUser(userId, role) {
+  return prisma.$transaction(async (tx) => {
+    const result = await tx.user.updateMany({
+      where: { id: userId, role: 'PENDING', isActive: false },
+      data: { role, isActive: true }
+    });
+
+    if (result.count === 0) return null;
+
+    return tx.user.findUnique({
+      where: { id: userId },
+      select: { id: true, name: true, email: true, role: true, createdAt: true }
+    });
+  });
+}
 
 // ✅ Inscription avec approbation
 router.post('/register', async (req, res) => {
@@ -106,24 +150,21 @@ router.post('/approve-user', async (req, res) => {
       where: { id: decoded.userId }
     });
 
-    if (!adminUser || adminUser.role !== 'ADMIN') {
+    if (!adminUser || !adminUser.isActive || adminUser.role !== 'ADMIN') {
       return res.status(403).json({ message: 'Accès refusé. Admin uniquement.' });
     }
 
     const { userId, role } = req.body;
+    const parsedUserId = Number(userId);
 
-    if (!['INSERTEUR', 'CLIENT'].includes(role)) {
+    if (!Number.isInteger(parsedUserId) || parsedUserId <= 0 || !APPROVABLE_USER_ROLES.includes(role)) {
       return res.status(400).json({ message: 'Rôle invalide' });
     }
 
-    // Mettre à jour l'utilisateur
-    const updatedUser = await prisma.user.update({
-      where: { id: parseInt(userId) },
-      data: {
-        role: role,
-        isActive: true
-      }
-    });
+    const updatedUser = await approvePendingUser(parsedUserId, role);
+    if (!updatedUser) {
+      return res.status(409).json({ message: 'Utilisateur introuvable ou déjà approuvé' });
+    }
 
     // Envoyer un email de confirmation à l'utilisateur
     await sendApprovalConfirmationEmail(updatedUser);
@@ -176,23 +217,34 @@ router.get('/pending-users', async (req, res) => {
   }
 });
 
-// ✅ Route simple pour approuver via lien email (sans authentification)
+// ✅ Route pour approuver via un lien signé et limité dans le temps
 router.get('/approve-user', async (req, res) => {
   try {
-    const { userId, role } = req.query;
-
-    if (!userId || !role || !['INSERTEUR', 'CLIENT'].includes(role)) {
-      return res.status(400).json({ message: 'Paramètres invalides' });
+    const { token } = req.query;
+    if (typeof token !== 'string') {
+      return res.status(400).send('Lien d’approbation invalide ou expiré.');
     }
 
-    // Mettre à jour l'utilisateur
-    const updatedUser = await prisma.user.update({
-      where: { id: parseInt(userId) },
-      data: {
-        role: role,
-        isActive: true
-      }
-    });
+    let approval;
+    try {
+      approval = jwt.verify(token, JWT_SECRET);
+    } catch {
+      return res.status(400).send('Lien d’approbation invalide ou expiré.');
+    }
+
+    if (
+      approval.purpose !== 'account-approval' ||
+      !Number.isInteger(approval.userId) ||
+      approval.userId <= 0 ||
+      !APPROVABLE_USER_ROLES.includes(approval.role)
+    ) {
+      return res.status(400).send('Lien d’approbation invalide ou expiré.');
+    }
+
+    const updatedUser = await approvePendingUser(approval.userId, approval.role);
+    if (!updatedUser) {
+      return res.status(409).send('Ce compte est introuvable ou a déjà été approuvé.');
+    }
 
     // Envoyer un email de confirmation à l'utilisateur
     await sendApprovalConfirmationEmail(updatedUser);
@@ -221,15 +273,7 @@ router.get('/approve-user', async (req, res) => {
     `);
   } catch (err) {
     console.error(err);
-    res.status(500).send(`
-      <html>
-        <body>
-          <h1 style="color: red;">Erreur</h1>
-          <p>Une erreur est survenue lors de l'approbation.</p>
-          <p>${err.message}</p>
-        </body>
-      </html>
-    `);
+    res.status(500).send('Une erreur est survenue lors de l’approbation.');
   }
 });
 
@@ -368,7 +412,18 @@ router.put('/change-password', async (req, res) => {
 async function sendApprovalEmailToAdmin(user) {
   const adminEmail = process.env.ADMIN_EMAIL || process.env.EMAIL_USER;
 
-  const approvalUrl = `${process.env.API_URL || 'http://localhost:4000/api'}/auth/approve-user`;
+  const approvalUrl = `${process.env.API_URL || 'http://localhost:5000/api'}/auth/approve-user`;
+  const approvalLink = (role) => {
+    const token = jwt.sign(
+      { userId: user.id, role, purpose: 'account-approval' },
+      JWT_SECRET,
+      { expiresIn: '24h' }
+    );
+    return `${approvalUrl}?${new URLSearchParams({ token })}`;
+  };
+  const adminApprovalUrl = approvalLink('ADMIN');
+  const inserteurApprovalUrl = approvalLink('INSERTEUR');
+  const clientApprovalUrl = approvalLink('CLIENT');
 
   const mailOptions = {
     from: process.env.EMAIL_USER,
@@ -387,22 +442,22 @@ async function sendApprovalEmailToAdmin(user) {
         <p>Veuillez choisir le rôle pour cet utilisateur en cliquant sur l'un des liens ci-dessous :</p>
         
         <div style="margin: 20px 0;">
-          <a href="${approvalUrl}?userId=${user.id}&role=ADMIN" 
+          <a href="${adminApprovalUrl}" 
              style="background: #e64444; color: white; padding: 12px 24px; text-decoration: none; border-radius: 5px; margin-right: 10px; display: inline-block;">
             ✅ Approuver comme Admin
           </a>
-          <a href="${approvalUrl}?userId=${user.id}&role=INSERTEUR" 
+          <a href="${inserteurApprovalUrl}" 
              style="background: #007bff; color: white; padding: 12px 24px; text-decoration: none; border-radius: 5px; margin-right: 10px; display: inline-block;">
             ✅ Approuver comme Inserteur
           </a>
           
-          <a href="${approvalUrl}?userId=${user.id}&role=CLIENT" 
+          <a href="${clientApprovalUrl}" 
              style="background: #28a745; color: white; padding: 12px 24px; text-decoration: none; border-radius: 5px; display: inline-block;">
             👥 Approuver comme Client
           </a>
         </div>
 
-        <p><em>Les liens ci-dessus approuveront immédiatement l'utilisateur avec le rôle sélectionné.</em></p>
+        <p><em>Les liens approuvent immédiatement le compte et expirent après 24 heures.</em></p>
         
         <hr style="margin: 30px 0;">
         <p style="color: #666; font-size: 12px;">
@@ -412,12 +467,11 @@ async function sendApprovalEmailToAdmin(user) {
     `
   };
 
-  try {
-    await transporter.sendMail(mailOptions);
-    console.log('✅ Email d\'approbation envoyé à l\'admin');
-  } catch (error) {
-    console.error('❌ Erreur lors de l\'envoi de l\'email à l\'admin:', error);
-  }
+  await sendEmail(
+    mailOptions,
+    '✅ Email d\'approbation envoyé à l\'admin',
+    '❌ Erreur lors de l\'envoi de l\'email à l\'admin:'
+  );
 }
 
 // Fonction pour envoyer l'email de confirmation à l'utilisateur
@@ -449,12 +503,11 @@ async function sendApprovalConfirmationEmail(user) {
     `
   };
 
-  try {
-    await transporter.sendMail(mailOptions);
-    console.log('✅ Email de confirmation envoyé à l\'utilisateur');
-  } catch (error) {
-    console.error('❌ Erreur lors de l\'envoi de l\'email de confirmation:', error);
-  }
+  await sendEmail(
+    mailOptions,
+    '✅ Email de confirmation envoyé à l\'utilisateur',
+    '❌ Erreur lors de l\'envoi de l\'email de confirmation:'
+  );
 }
 
 // ✅ Demande de réinitialisation de mot de passe - CORRECTION
@@ -692,13 +745,12 @@ async function sendPasswordResetEmail(user, resetToken) {
     `
   };
 
-  try {
-    await transporter.sendMail(mailOptions);
-    console.log(`✅ Email de réinitialisation envoyé à ${user.email}`);
-  } catch (error) {
-    console.error('❌ Erreur envoi email réinitialisation:', error);
-    throw error;
-  }
+  await sendEmail(
+    mailOptions,
+    `✅ Email de réinitialisation envoyé à ${user.email}`,
+    '❌ Erreur envoi email réinitialisation:',
+    true
+  );
 }
 
 // Fonction pour envoyer l'email de confirmation de réinitialisation
@@ -739,13 +791,11 @@ async function sendPasswordResetConfirmationEmail(user) {
     `
   };
 
-  try {
-    await transporter.sendMail(mailOptions);
-    console.log(`✅ Email de confirmation envoyé à ${user.email}`);
-  } catch (error) {
-    console.error('❌ Erreur envoi email confirmation:', error);
-    // Ne pas throw l'erreur ici car le mot de passe a déjà été changé
-  }
+  await sendEmail(
+    mailOptions,
+    `✅ Email de confirmation envoyé à ${user.email}`,
+    '❌ Erreur envoi email confirmation:'
+  );
 }
 
 module.exports = router;

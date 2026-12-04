@@ -89,7 +89,18 @@ CREATE TABLE "Payment" (
     "numeroFacture" TEXT,
     "numeroCompteur" TEXT NOT NULL,
     "typeCompteur" TEXT NOT NULL,
-    "compteurId" INTEGER NOT NULL,
+    "mois" INTEGER,
+    "annee" INTEGER,
+    "compteurQuartier" TEXT,
+    "compteurLocalisation" TEXT,
+    "compteurCodeImmeuble" TEXT,
+    "compteurCodeLocal" TEXT,
+    "compteurNomPropriete" TEXT,
+    "compteurTypeBien" TEXT,
+    "compteurProvince" TEXT,
+    "compteurAdresse" TEXT,
+    "compteurRg" TEXT,
+    "compteurId" INTEGER,
     "batchId" INTEGER NOT NULL,
 
     CONSTRAINT "Payment_pkey" PRIMARY KEY ("id")
@@ -117,7 +128,7 @@ ALTER TABLE "Facture" ADD CONSTRAINT "Facture_sousCompteurId_fkey" FOREIGN KEY (
 ALTER TABLE "Facture" ADD CONSTRAINT "Facture_batchId_fkey" FOREIGN KEY ("batchId") REFERENCES "PaymentBatch"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "Payment" ADD CONSTRAINT "Payment_compteurId_fkey" FOREIGN KEY ("compteurId") REFERENCES "Compteur"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "Payment" ADD CONSTRAINT "Payment_compteurId_fkey" FOREIGN KEY ("compteurId") REFERENCES "Compteur"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "Payment" ADD CONSTRAINT "Payment_batchId_fkey" FOREIGN KEY ("batchId") REFERENCES "PaymentBatch"("id") ON DELETE RESTRICT ON UPDATE CASCADE;

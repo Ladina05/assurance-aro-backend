@@ -88,10 +88,29 @@ model PaymentBatch {
   total     Float
   payments  Payment[]
   factures  Facture[]  // Ajouter cette ligne pour la relation inverse
+  documents PaymentBatchDocument[]
   chequePdf String?
   recuPdf String?
   moisPaiement Int?
   anneePaiement Int?
+}
+
+model PaymentBatchDocument {
+  id           Int                 @id @default(autoincrement())
+  batchId      Int
+  documentType PaymentDocumentType
+  fileName     String
+  content      Bytes               @db.ByteA
+  createdAt    DateTime            @default(now())
+  batch        PaymentBatch        @relation(fields: [batchId], references: [id], onDelete: Cascade)
+
+  @@unique([batchId, documentType])
+  @@map("payment_batch_documents")
+}
+
+enum PaymentDocumentType {
+  CHEQUE
+  RECU
 }
 
 model Payment {
