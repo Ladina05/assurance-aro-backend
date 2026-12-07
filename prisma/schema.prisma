@@ -41,7 +41,7 @@ enum UserRole {
   PENDING
 }
 
-model Compteur {
+model Propriete {
   id            Int            @id @default(autoincrement())
   quartier      String
   localisation  String
@@ -54,16 +54,16 @@ model Compteur {
   adresse       String?        @default("N/A")
   rg            String
 
-  sousCompteurs SousCompteur[]
+  compteurs     Compteur[]
   payments      Payment[]
 }
 
-model SousCompteur {
+model Compteur {
   id             Int       @id @default(autoincrement())
   numeroCompteur String    @unique
   typeCompteur   String    @default("eau")
-  compteurId     Int
-  compteur       Compteur  @relation(fields: [compteurId], references: [id])
+  proprieteId    Int
+  propriete      Propriete @relation(fields: [proprieteId], references: [id])
   factures       Facture[] // Nouvelle relation
 }
 
@@ -74,8 +74,8 @@ model Facture {
   montant         Float
   mois            Int         // Mois de la facture (1-12)
   annee           Int         // Année de la facture
-  sousCompteurId  Int
-  sousCompteur    SousCompteur @relation(fields: [sousCompteurId], references: [id])
+  compteurId      Int
+  compteur        Compteur     @relation(fields: [compteurId], references: [id])
   payee           Boolean     @default(false)
   batchId         Int?
   batch           PaymentBatch? @relation(fields: [batchId], references: [id])
@@ -121,17 +121,17 @@ model Payment {
   typeCompteur   String
   mois           Int?
   annee          Int?
-  compteurQuartier     String?
-  compteurLocalisation String?
-  compteurCodeImmeuble String?
-  compteurCodeLocal    String?
-  compteurNomPropriete String?
-  compteurTypeBien     String?
-  compteurProvince     String?
-  compteurAdresse      String?
-  compteurRg           String?
-  compteurId     Int?
-  compteur       Compteur?    @relation(fields: [compteurId], references: [id], onDelete: SetNull)
+  proprieteQuartier     String?
+  proprieteLocalisation String?
+  proprieteCodeImmeuble String?
+  proprieteCodeLocal    String?
+  proprieteNom          String?
+  proprieteTypeBien     String?
+  proprieteProvince     String?
+  proprieteAdresse      String?
+  proprieteRg           String?
+  proprieteId           Int?
+  propriete             Propriete?   @relation(fields: [proprieteId], references: [id], onDelete: SetNull)
   batchId        Int
   batch          PaymentBatch @relation(fields: [batchId], references: [id])
 }

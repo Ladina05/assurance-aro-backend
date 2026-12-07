@@ -3,8 +3,8 @@ const express = require('express');
 const cors = require('cors');
 const prisma = require('./prismaClient');
 const authRoutes = require('./routes/auth');
+const proprietesRoutes = require('./routes/proprietes');
 const compteursRoutes = require('./routes/compteurs');
-const sousCompteursRoutes = require('./routes/sousCompteurs');
 const facturesRoutes = require('./routes/factures');
 const paymentBatchesRoutes = require('./routes/paymentBatches');
 const statistiquesRoutes = require('./routes/statistiques');
@@ -21,8 +21,9 @@ app.use(cors({
 }));
 
 app.use('/api/auth', authRoutes);
+app.use('/api/proprietes', proprietesRoutes);
 app.use('/api/compteurs', compteursRoutes);
-app.use('/api/souscompteurs', sousCompteursRoutes);
+app.use('/api/souscompteurs', compteursRoutes);
 app.use('/api/factures', facturesRoutes);
 app.use('/api/payment-batches', paymentBatchesRoutes);
 app.use('/api/statistiques', statistiquesRoutes);

@@ -13,13 +13,12 @@ async function main() {
       typeBien: "placement",
       province: "Antananarivo",
       adresse: "Rue A, Analakely",
-      sousCompteurs: {
+      compteurs: {
         create: [
-          { numeroCompteur: "C001-1", numeroFacture: "F001", montant: 12000 },
-          { numeroCompteur: "C001-2", numeroFacture: "F002", montant: 8000 }
+          { numeroCompteur: "C001-1", typeCompteur: "eau" },
+          { numeroCompteur: "C001-2", typeCompteur: "électricité" }
         ]
-      },
-      typeCompteur: "eau",
+      }
     },
     {
       quartier: "Isoraka",
@@ -31,17 +30,16 @@ async function main() {
       typeBien: "exploitation",
       province: "Antananarivo",
       adresse: "Avenue B, Isoraka",
-      sousCompteurs: {
+      compteurs: {
         create: [
-          { numeroCompteur: "C002-1", numeroFacture: "F003", montant: 9000 }
+          { numeroCompteur: "C002-1", typeCompteur: "électricité" }
         ]
-      },
-      typeCompteur: "électricité",
+      }
     }
   ];
 
   for (const c of data) {
-    await prisma.compteur.create({
+    await prisma.propriete.create({
       data: c
     });
   }

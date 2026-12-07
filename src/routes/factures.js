@@ -6,22 +6,23 @@ const router = express.Router();
 
 router.post('/', authenticate, requireRole(['ADMIN', 'INSERTEUR']), async (req, res) => {
   try {
-    const { sousCompteurId, numeroFacture, montant, mois, annee } = req.body;
+    const compteurId = Number(req.body.compteurId ?? req.body.sousCompteurId);
+    const { numeroFacture, montant, mois, annee } = req.body;
 
-    console.log('Données reçues:', { sousCompteurId, numeroFacture, montant, mois, annee });
+    console.log('Données reçues:', { compteurId, numeroFacture, montant, mois, annee });
 
     const nouvelleFacture = await prisma.facture.create({
       data: {
-        sousCompteurId: parseInt(sousCompteurId),
+        compteurId,
         numeroFacture,
         montant: parseFloat(montant),
         mois: parseInt(mois),
         annee: parseInt(annee)
       },
       include: {
-        sousCompteur: {
+        compteur: {
           include: {
-            compteur: true
+            propriete: true
           }
         }
       }

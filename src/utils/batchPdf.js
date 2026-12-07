@@ -9,7 +9,7 @@ async function writeBatchPdf(req, res) {
       include: {
         payments: {
           include: {
-            compteur: true
+            propriete: true
           }
         }
       }
@@ -123,16 +123,16 @@ async function writeBatchPdf(req, res) {
     // ======== Logique de regroupement par numéro de facture ========
     const facturesGroupes = batch.payments.map(payment => ({
       ...payment,
-      compteur: payment.compteur || {
-        quartier: payment.compteurQuartier,
-        localisation: payment.compteurLocalisation,
-        codeImmeuble: payment.compteurCodeImmeuble,
-        codeLocal: payment.compteurCodeLocal,
-        nomPropriete: payment.compteurNomPropriete,
-        typeBien: payment.compteurTypeBien,
-        province: payment.compteurProvince,
-        adresse: payment.compteurAdresse,
-        rg: payment.compteurRg
+      propriete: payment.propriete || {
+        quartier: payment.proprieteQuartier,
+        localisation: payment.proprieteLocalisation,
+        codeImmeuble: payment.proprieteCodeImmeuble,
+        codeLocal: payment.proprieteCodeLocal,
+        nomPropriete: payment.proprieteNom,
+        typeBien: payment.proprieteTypeBien,
+        province: payment.proprieteProvince,
+        adresse: payment.proprieteAdresse,
+        rg: payment.proprieteRg
       },
       typeCompteur: payment.typeCompteur.split(' / '),
       numeroCompteur: payment.numeroCompteur.split(' / ')
@@ -140,8 +140,8 @@ async function writeBatchPdf(req, res) {
 
     // Trier par propriété
     const paiementsTries = facturesGroupes.sort((a, b) => {
-      const p1 = a.compteur?.nomPropriete?.toLowerCase() || '';
-      const p2 = b.compteur?.nomPropriete?.toLowerCase() || '';
+      const p1 = a.propriete?.nomPropriete?.toLowerCase() || '';
+      const p2 = b.propriete?.nomPropriete?.toLowerCase() || '';
       return p1.localeCompare(p2);
     });
 
@@ -177,15 +177,14 @@ async function writeBatchPdf(req, res) {
 
     for (let i = 0; i < paiementsTries.length; i++) {
       const p = paiementsTries[i];
-      const c = p.compteur;
-      const propriete = c?.nomPropriete || 'Non défini';
+      const propriete = p.propriete?.nomPropriete || 'Non défini';
 
       const nomMoisFacture = nomsMois[p.mois - 1] || 'Mois inconnu';
 
       const cells = [
         propriete,
-        c?.localisation || '-',
-        c?.rg || '-',
+        p.propriete?.localisation || '-',
+        p.propriete?.rg || '-',
         Array.isArray(p.typeCompteur) ? p.typeCompteur.join(' / ') : p.typeCompteur || '-',
         `${nomMoisFacture} ${p.annee}`,
         p.numeroFacture || 'N/A',
