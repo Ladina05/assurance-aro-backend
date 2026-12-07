@@ -8,14 +8,24 @@ router.post('/', authenticate, requireRole(['ADMIN', 'INSERTEUR']), async (req, 
   try {
     const compteurId = Number(req.body.compteurId ?? req.body.sousCompteurId);
     const { numeroFacture, montant, mois, annee } = req.body;
+    const consommationKwhValue = req.body.consommationKwh;
+    let consommationKwh = null;
 
-    console.log('Données reçues:', { compteurId, numeroFacture, montant, mois, annee });
+    if (consommationKwhValue !== undefined && consommationKwhValue !== null && String(consommationKwhValue).trim() !== '') {
+      consommationKwh = Number(consommationKwhValue);
+      if (!Number.isFinite(consommationKwh) || consommationKwh < 0) {
+        return res.status(400).json({ message: 'La consommation doit être un nombre positif ou nul' });
+      }
+    }
+
+    console.log('Données reçues:', { compteurId, numeroFacture, montant, consommationKwh, mois, annee });
 
     const nouvelleFacture = await prisma.facture.create({
       data: {
         compteurId,
         numeroFacture,
         montant: parseFloat(montant),
+        consommationKwh,
         mois: parseInt(mois),
         annee: parseInt(annee)
       },

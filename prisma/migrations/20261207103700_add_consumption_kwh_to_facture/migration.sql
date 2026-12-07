@@ -1,0 +1,1 @@
+ALTER TABLE "Facture" ADD COLUMN "consommationKwh" DOUBLE PRECISION;

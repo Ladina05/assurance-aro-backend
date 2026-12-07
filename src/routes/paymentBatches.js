@@ -282,10 +282,34 @@ router.get('/:id', authenticate, async (req, res) => {
             propriete: true
           }
         },
+        factures: {
+          orderBy: { id: 'asc' },
+          select: {
+            numeroFacture: true,
+            consommationKwh: true,
+            compteur: {
+              select: {
+                numeroCompteur: true,
+                typeCompteur: true
+              }
+            }
+          }
+        }
       }
     });
 
     if (!batch) return res.status(404).json({ message: 'Batch non trouvé' });
+
+    const consommationsParFacture = batch.factures.reduce((consommations, facture) => {
+      const consommationsFacture = consommations.get(facture.numeroFacture) || [];
+      consommationsFacture.push({
+        numeroCompteur: facture.compteur.numeroCompteur,
+        typeCompteur: facture.compteur.typeCompteur,
+        consommationKwh: facture.consommationKwh
+      });
+      consommations.set(facture.numeroFacture, consommationsFacture);
+      return consommations;
+    }, new Map());
 
     const paymentsWithFloat = batch.payments.map(p => ({
       ...p,
@@ -302,10 +326,12 @@ router.get('/:id', authenticate, async (req, res) => {
       },
       typeCompteur: p.typeCompteur.split(' / '),
       numeroCompteur: p.numeroCompteur.split(' / '),
-      montant: parseFloat(p.montant)
+      montant: parseFloat(p.montant),
+      consommations: consommationsParFacture.get(p.numeroFacture) || []
     }));
 
-    res.json({ ...batch, payments: paymentsWithFloat, total: parseFloat(batch.total) });
+    const { factures, ...batchDetails } = batch;
+    res.json({ ...batchDetails, payments: paymentsWithFloat, total: parseFloat(batch.total) });
   } catch (err) {
     console.error('Erreur récupération batch:', err);
     res.status(500).json({ message: 'Erreur récupération batch' });
