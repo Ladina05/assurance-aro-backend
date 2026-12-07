@@ -410,7 +410,15 @@ router.put('/change-password', async (req, res) => {
 
 // Fonction pour envoyer l'email d'approbation à l'admin
 async function sendApprovalEmailToAdmin(user) {
-  const adminEmail = process.env.ADMIN_EMAIL || process.env.EMAIL_USER;
+  const adminEmailConfig = process.env.ADMIN_EMAIL?.trim() || process.env.EMAIL_USER?.trim();
+  if (!adminEmailConfig) {
+    throw new Error('Aucun destinataire configuré pour les emails d’approbation');
+  }
+
+  const adminEmails = adminEmailConfig.split(',').map(email => email.trim());
+  if (adminEmails.some(email => !email)) {
+    throw new Error('ADMIN_EMAIL contient une adresse vide');
+  }
 
   const approvalUrl = `${process.env.API_URL || 'http://localhost:5000/api'}/auth/approve-user`;
   const approvalLink = (role) => {
@@ -427,7 +435,7 @@ async function sendApprovalEmailToAdmin(user) {
 
   const mailOptions = {
     from: process.env.EMAIL_USER,
-    to: adminEmail,
+    to: adminEmails,
     subject: 'Nouvelle inscription nécessitant votre approbation - ARO IMMO',
     html: `
       <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
@@ -469,8 +477,8 @@ async function sendApprovalEmailToAdmin(user) {
 
   await sendEmail(
     mailOptions,
-    '✅ Email d\'approbation envoyé à l\'admin',
-    '❌ Erreur lors de l\'envoi de l\'email à l\'admin:'
+    '✅ Email d\'approbation envoyé aux administrateurs',
+    '❌ Erreur lors de l\'envoi de l\'email aux destinataires:'
   );
 }
 
