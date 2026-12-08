@@ -8,6 +8,7 @@ const compteursRoutes = require('./routes/compteurs');
 const facturesRoutes = require('./routes/factures');
 const paymentBatchesRoutes = require('./routes/paymentBatches');
 const statistiquesRoutes = require('./routes/statistiques');
+const auditLogsRoutes = require('./routes/auditLogs');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -27,6 +28,7 @@ app.use('/api/souscompteurs', compteursRoutes);
 app.use('/api/factures', facturesRoutes);
 app.use('/api/payment-batches', paymentBatchesRoutes);
 app.use('/api/statistiques', statistiquesRoutes);
+app.use('/api/audit-logs', auditLogsRoutes);
 
 app.listen(PORT, async () => {
   console.log(`✅ Serveur démarré sur http://localhost:${PORT}`);

@@ -59,14 +59,14 @@ router.get('/evolution', authenticate, async (req, res) => {
 
     if (!rg || !annee) {
       return res.status(400).json({
-        message: 'Le RG du compteur et l\'année sont requis'
+        message: 'Le RG de la propriété et l\'année sont requis'
       });
     }
 
     const data = await getEvolutionData(rg, annee);
     if (!data) {
       return res.status(404).json({
-        message: 'Compteur non trouvé avec ce RG'
+        message: 'Propriété non trouvée avec ce RG'
       });
     }
 
@@ -155,14 +155,14 @@ router.get('/evolution/export-excel', authenticate, async (req, res) => {
 
     if (!rg || !annee) {
       return res.status(400).json({
-        message: 'Le RG du compteur et l\'année sont requis'
+        message: 'Le RG de la propriété et l\'année sont requis'
       });
     }
 
     const data = await getEvolutionData(rg, annee);
     if (!data) {
       return res.status(404).json({
-        message: 'Compteur non trouvé avec ce RG'
+        message: 'Propriété non trouvée avec ce RG'
       });
     }
 
@@ -226,14 +226,14 @@ router.get('/evolution/export-pdf', authenticate, async (req, res) => {
 
     if (!rg || !annee) {
       return res.status(400).json({
-        message: 'Le RG du compteur et l\'année sont requis'
+        message: 'Le RG de la propriété et l\'année sont requis'
       });
     }
 
     const data = await getEvolutionData(rg, annee);
     if (!data) {
       return res.status(404).json({
-        message: 'Compteur non trouvé avec ce RG'
+        message: 'Propriété non trouvée avec ce RG'
       });
     }
 

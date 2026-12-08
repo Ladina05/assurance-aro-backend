@@ -49,14 +49,24 @@ router.delete('/:id', authenticate, requireRole(['ADMIN', 'INSERTEUR']), async (
   try {
     const id = parseInt(req.params.id);
 
-    await prisma.facture.delete({
-      where: { id }
+    await prisma.$transaction(async (tx) => {
+      const facture = await tx.facture.findUnique({
+        where: { id },
+        select: { id: true }
+      });
+      if (!facture) {
+        const error = new Error('Facture non trouvée');
+        error.status = 404;
+        throw error;
+      }
+
+      await tx.facture.delete({ where: { id } });
     });
 
     res.json({ message: 'Facture supprimée' });
   } catch (err) {
     console.error('Erreur suppression facture:', err);
-    res.status(400).json({ message: 'Erreur suppression facture', detail: err.message });
+    res.status(err.status || 400).json({ message: 'Erreur suppression facture', detail: err.message });
   }
 });
 
