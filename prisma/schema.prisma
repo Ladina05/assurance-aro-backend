@@ -136,3 +136,23 @@ model Payment {
   batchId        Int
   batch          PaymentBatch @relation(fields: [batchId], references: [id])
 }
+
+model AuditLog {
+  id          Int      @id @default(autoincrement())
+  actorUserId Int?
+  actorName   String
+  actorEmail  String
+  actorRole   String
+  action      String
+  entity      String
+  entityId    String?
+  summary     String
+  before      Json?
+  after       Json?
+  createdAt   DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([actorUserId, createdAt])
+  @@index([entity, createdAt])
+  @@map("audit_logs")
+}

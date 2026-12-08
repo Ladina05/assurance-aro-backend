@@ -7,6 +7,7 @@ const nodemailer = require('nodemailer');
 const crypto = require('crypto');
 const fs = require('fs');
 const tls = require('tls');
+const { writeAuditLog } = require('../utils/auditLog');
 const JWT_SECRET = process.env.JWT_SECRET || 'super_secret_key';
 const PASSWORD_RESET_EXPIRY = parseInt(process.env.PASSWORD_RESET_TOKEN_EXPIRY) || 3600000;
 const APPROVABLE_USER_ROLES = ['ADMIN', 'INSERTEUR', 'CLIENT'];
@@ -47,8 +48,14 @@ async function sendEmail(mailOptions, successMessage, errorMessage, throwOnError
   }
 }
 
-async function approvePendingUser(userId, role) {
+async function approvePendingUser(userId, role, actor) {
   return prisma.$transaction(async (tx) => {
+    const pendingUser = await tx.user.findFirst({
+      where: { id: userId, role: 'PENDING', isActive: false },
+      select: { id: true, name: true, email: true, role: true, isActive: true }
+    });
+    if (!pendingUser) return null;
+
     const result = await tx.user.updateMany({
       where: { id: userId, role: 'PENDING', isActive: false },
       data: { role, isActive: true }
@@ -56,10 +63,19 @@ async function approvePendingUser(userId, role) {
 
     if (result.count === 0) return null;
 
-    return tx.user.findUnique({
+    const updatedUser = await tx.user.findUnique({
       where: { id: userId },
       select: { id: true, name: true, email: true, role: true, createdAt: true }
     });
+    await writeAuditLog(tx, { user: actor }, {
+      action: 'UPDATE',
+      entity: 'UTILISATEUR',
+      entityId: userId,
+      summary: `Approbation du compte de ${updatedUser.name}`,
+      before: { nom: pendingUser.name, email: pendingUser.email, role: pendingUser.role, actif: pendingUser.isActive },
+      after: { nom: updatedUser.name, email: updatedUser.email, role: updatedUser.role, actif: true }
+    });
+    return updatedUser;
   });
 }
 
@@ -74,14 +90,25 @@ router.post('/register', async (req, res) => {
     const hashedPassword = await bcrypt.hash(password, 10);
 
     // Créer l'utilisateur avec statut en attente
-    const newUser = await prisma.user.create({
-      data: {
-        name,
-        email,
-        password: hashedPassword,
-        role: 'PENDING',
-        isActive: false
-      },
+    const newUser = await prisma.$transaction(async (tx) => {
+      const createdUser = await tx.user.create({
+        data: {
+          name,
+          email,
+          password: hashedPassword,
+          role: 'PENDING',
+          isActive: false
+        },
+      });
+      await writeAuditLog(tx, {}, {
+        actor: { id: createdUser.id, name: createdUser.name, email: createdUser.email, role: 'PENDING' },
+        action: 'CREATE',
+        entity: 'UTILISATEUR',
+        entityId: createdUser.id,
+        summary: `Inscription de ${createdUser.name}`,
+        after: { nom: createdUser.name, email: createdUser.email, role: createdUser.role, actif: false }
+      });
+      return createdUser;
     });
 
     // Envoyer email à l'admin pour approbation
@@ -147,7 +174,8 @@ router.post('/approve-user', async (req, res) => {
 
     // Vérifier si l'utilisateur est admin
     const adminUser = await prisma.user.findUnique({
-      where: { id: decoded.userId }
+      where: { id: decoded.userId },
+      select: { id: true, name: true, email: true, role: true, isActive: true }
     });
 
     if (!adminUser || !adminUser.isActive || adminUser.role !== 'ADMIN') {
@@ -161,7 +189,7 @@ router.post('/approve-user', async (req, res) => {
       return res.status(400).json({ message: 'Rôle invalide' });
     }
 
-    const updatedUser = await approvePendingUser(parsedUserId, role);
+    const updatedUser = await approvePendingUser(parsedUserId, role, adminUser);
     if (!updatedUser) {
       return res.status(409).json({ message: 'Utilisateur introuvable ou déjà approuvé' });
     }
@@ -241,7 +269,11 @@ router.get('/approve-user', async (req, res) => {
       return res.status(400).send('Lien d’approbation invalide ou expiré.');
     }
 
-    const updatedUser = await approvePendingUser(approval.userId, approval.role);
+    const updatedUser = await approvePendingUser(approval.userId, approval.role, {
+      name: 'Approbateur via lien email',
+      email: '',
+      role: 'APPROVAL_LINK'
+    });
     if (!updatedUser) {
       return res.status(409).send('Ce compte est introuvable ou a déjà été approuvé.');
     }
@@ -319,18 +351,35 @@ router.put('/profile-picture', async (req, res) => {
       return res.status(400).json({ message: 'Photo de profil requise' });
     }
 
-    const updatedUser = await prisma.user.update({
-      where: { id: decoded.userId },
-      data: { profilePicture },
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        role: true,
-        profilePicture: true,
-        isActive: true,
-        createdAt: true
-      },
+    const updatedUser = await prisma.$transaction(async (tx) => {
+      const before = await tx.user.findUnique({
+        where: { id: decoded.userId },
+        select: { id: true, name: true, email: true, role: true, profilePicture: true }
+      });
+      if (!before) throw new Error('Utilisateur non trouvé');
+      const updated = await tx.user.update({
+        where: { id: decoded.userId },
+        data: { profilePicture },
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          role: true,
+          profilePicture: true,
+          isActive: true,
+          createdAt: true
+        },
+      });
+      await writeAuditLog(tx, {}, {
+        actor: before,
+        action: before.profilePicture ? 'UPDATE' : 'CREATE',
+        entity: 'PHOTO_PROFIL',
+        entityId: before.id,
+        summary: `Mise à jour de la photo de profil de ${before.name}`,
+        before: { presente: Boolean(before.profilePicture) },
+        after: { presente: true }
+      });
+      return updated;
     });
 
     res.json({
@@ -352,18 +401,37 @@ router.delete('/profile-picture', async (req, res) => {
     const token = authHeader.split(' ')[1];
     const decoded = jwt.verify(token, JWT_SECRET);
 
-    const updatedUser = await prisma.user.update({
-      where: { id: decoded.userId },
-      data: { profilePicture: null },
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        role: true,
-        profilePicture: true,
-        isActive: true,
-        createdAt: true
-      },
+    const updatedUser = await prisma.$transaction(async (tx) => {
+      const before = await tx.user.findUnique({
+        where: { id: decoded.userId },
+        select: { id: true, name: true, email: true, role: true, profilePicture: true }
+      });
+      if (!before) throw new Error('Utilisateur non trouvé');
+      const updated = await tx.user.update({
+        where: { id: decoded.userId },
+        data: { profilePicture: null },
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          role: true,
+          profilePicture: true,
+          isActive: true,
+          createdAt: true
+        },
+      });
+      if (before.profilePicture) {
+        await writeAuditLog(tx, {}, {
+          actor: before,
+          action: 'DELETE',
+          entity: 'PHOTO_PROFIL',
+          entityId: before.id,
+          summary: `Suppression de la photo de profil de ${before.name}`,
+          before: { presente: true },
+          after: { presente: false }
+        });
+      }
+      return updated;
     });
 
     res.json({
@@ -389,16 +457,30 @@ router.put('/change-password', async (req, res) => {
     if (!oldPassword || !newPassword)
       return res.status(400).json({ message: 'Champs manquants' });
 
-    const user = await prisma.user.findUnique({ where: { id: decoded.userId } });
+    const user = await prisma.user.findUnique({
+      where: { id: decoded.userId },
+      select: { id: true, name: true, email: true, role: true, password: true }
+    });
     if (!user) return res.status(404).json({ message: 'Utilisateur non trouvé' });
 
     const valid = await bcrypt.compare(oldPassword, user.password);
     if (!valid) return res.status(401).json({ message: 'Ancien mot de passe incorrect' });
 
     const hashedPassword = await bcrypt.hash(newPassword, 10);
-    await prisma.user.update({
-      where: { id: user.id },
-      data: { password: hashedPassword },
+    await prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: user.id },
+        data: { password: hashedPassword },
+      });
+      await writeAuditLog(tx, {}, {
+        actor: user,
+        action: 'UPDATE',
+        entity: 'UTILISATEUR',
+        entityId: user.id,
+        summary: `Modification du mot de passe de ${user.name}`,
+        before: { motDePasseModifie: false },
+        after: { motDePasseModifie: true }
+      });
     });
 
     res.json({ message: 'Mot de passe changé avec succès' });
@@ -628,6 +710,20 @@ router.post('/reset-password', async (req, res) => {
       await tx.user.update({
         where: { id: resetToken.userId },
         data: { password: hashedPassword }
+      });
+      await writeAuditLog(tx, {}, {
+        actor: {
+          id: resetToken.user.id,
+          name: resetToken.user.name,
+          email: resetToken.user.email,
+          role: resetToken.user.role
+        },
+        action: 'UPDATE',
+        entity: 'UTILISATEUR',
+        entityId: resetToken.userId,
+        summary: `Réinitialisation du mot de passe de ${resetToken.user.name}`,
+        before: { motDePasseModifie: false },
+        after: { motDePasseModifie: true }
       });
 
       // Marquer le token comme utilisé

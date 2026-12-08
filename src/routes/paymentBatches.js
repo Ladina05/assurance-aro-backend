@@ -4,6 +4,7 @@ const prisma = require('../prismaClient');
 const { authenticate, requireRole } = require('../middleware/auth');
 const { uploadPdf } = require('../config/upload');
 const { writeBatchPdf } = require('../utils/batchPdf');
+const { writeAuditLog } = require('../utils/auditLog');
 
 const router = express.Router();
 
@@ -35,6 +36,12 @@ async function uploadBatchDocument(req, res, { documentType, filenameField, labe
       });
       if (!batch) return null;
 
+      const existingDocument = await tx.paymentBatchDocument.findUnique({
+        where: {
+          batchId_documentType: { batchId: id, documentType }
+        },
+        select: { fileName: true }
+      });
       await tx.paymentBatchDocument.upsert({
         where: {
           batchId_documentType: { batchId: id, documentType }
@@ -51,11 +58,20 @@ async function uploadBatchDocument(req, res, { documentType, filenameField, labe
         }
       });
 
-      return tx.paymentBatch.update({
+      const result = await tx.paymentBatch.update({
         where: { id },
         data: { [filenameField]: fileName },
         select: { id: true, chequePdf: true, recuPdf: true }
       });
+      await writeAuditLog(tx, req, {
+        action: existingDocument ? 'UPDATE' : 'CREATE',
+        entity: 'DOCUMENT_LOT',
+        entityId: id,
+        summary: `${existingDocument ? 'Remplacement' : 'Ajout'} du ${label} pour le lot ${id}`,
+        ...(existingDocument ? { before: { nomFichier: existingDocument.fileName } } : {}),
+        after: { nomFichier: fileName, type: label }
+      });
+      return result;
     });
 
     if (!updated) return res.status(404).json({ message: 'Lot de paiement non trouvé' });
@@ -108,6 +124,12 @@ async function deleteBatchDocument(req, res, { documentType, filenameField, labe
       await tx.paymentBatch.update({
         where: { id },
         data: { [filenameField]: null }
+      });
+      await writeAuditLog(tx, req, {
+        action: 'DELETE',
+        entity: 'DOCUMENT_LOT',
+        entityId: id,
+        summary: `Suppression du ${label} du lot ${id}`
       });
       return true;
     });
@@ -251,6 +273,18 @@ router.post('/', authenticate, requireRole(['ADMIN', 'INSERTEUR']), async (req, 
         }
       });
 
+      await writeAuditLog(tx, req, {
+        action: 'CREATE',
+        entity: 'LOT_PAIEMENT',
+        entityId: newBatch.id,
+        summary: `Création du lot de paiement ${newBatch.id} (${factures.length} facture(s))`,
+        after: {
+          total,
+          moisPaiement: newBatch.moisPaiement,
+          anneePaiement: newBatch.anneePaiement,
+          nombreFactures: factures.length
+        }
+      });
       return newBatch;
     });
 
@@ -343,6 +377,16 @@ router.delete('/:id', authenticate, requireRole(['ADMIN']), async (req, res) => 
     const id = Number(req.params.id);
 
     await prisma.$transaction(async (tx) => {
+      const batch = await tx.paymentBatch.findUnique({
+        where: { id },
+        include: { payments: true }
+      });
+      if (!batch) {
+        const error = new Error('Lot de paiement non trouvé');
+        error.status = 404;
+        throw error;
+      }
+
       const payments = await tx.payment.findMany({
         where: { batchId: id },
         select: {
@@ -367,12 +411,24 @@ router.delete('/:id', authenticate, requireRole(['ADMIN']), async (req, res) => 
 
       await tx.payment.deleteMany({ where: { batchId: id } });
       await tx.paymentBatch.delete({ where: { id } });
+      await writeAuditLog(tx, req, {
+        action: 'DELETE',
+        entity: 'LOT_PAIEMENT',
+        entityId: id,
+        summary: `Suppression du lot de paiement ${id}`,
+        before: {
+          total: batch.total,
+          moisPaiement: batch.moisPaiement,
+          anneePaiement: batch.anneePaiement,
+          nombrePaiements: batch.payments.length
+        }
+      });
     });
 
     res.json({ message: 'Historique supprimé et données restaurées' });
   } catch (err) {
     console.error(err);
-    res.status(500).json({ message: 'Erreur suppression batch', detail: err.message });
+    res.status(err.status || 500).json({ message: 'Erreur suppression batch', detail: err.message });
   }
 });
 
