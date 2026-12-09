@@ -1,14 +1,22 @@
 const express = require('express');
 const prisma = require('../prismaClient');
-const { authenticate, requireRole } = require('../middleware/auth');
+const { authenticate } = require('../middleware/auth');
 
 const router = express.Router();
 const PAGE_SIZE = 50;
 
-router.get('/', authenticate, requireRole(['ADMIN']), async (req, res) => {
+router.get('/', authenticate, async (req, res) => {
   try {
     const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
-    const where = {};
+    const where = {
+      NOT: [
+        { entity: 'PHOTO_PROFIL' },
+        {
+          entity: 'UTILISATEUR',
+          summary: { contains: 'mot de passe', mode: 'insensitive' }
+        }
+      ]
+    };
 
     if (typeof req.query.action === 'string' && req.query.action) {
       where.action = req.query.action;

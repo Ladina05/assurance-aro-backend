@@ -89,11 +89,37 @@ model PaymentBatch {
   total     Float
   payments  Payment[]
   factures  Facture[]  // Ajouter cette ligne pour la relation inverse
+  counterSnapshots PaymentCounterSnapshot[]
   documents PaymentBatchDocument[]
   chequePdf String?
   recuPdf String?
   moisPaiement Int?
   anneePaiement Int?
+}
+
+model PaymentCounterSnapshot {
+  id              Int         @id @default(autoincrement())
+  batchId         Int
+  sourceFactureId Int?        @unique
+  proprieteId     Int
+  compteurId      Int
+  proprieteRg     String
+  proprieteNom    String?
+  quartier        String?
+  localisation    String?
+  numeroCompteur  String
+  typeCompteur    String
+  numeroFacture   String
+  mois            Int
+  annee           Int
+  montant         Float
+  consommationKwh Float?
+  createdAt       DateTime    @default(now())
+  batch           PaymentBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+
+  @@index([compteurId, annee, mois])
+  @@index([proprieteRg, compteurId])
+  @@map("payment_counter_snapshots")
 }
 
 model PaymentBatchDocument {
