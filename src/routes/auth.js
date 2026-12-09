@@ -370,15 +370,6 @@ router.put('/profile-picture', async (req, res) => {
           createdAt: true
         },
       });
-      await writeAuditLog(tx, {}, {
-        actor: before,
-        action: before.profilePicture ? 'UPDATE' : 'CREATE',
-        entity: 'PHOTO_PROFIL',
-        entityId: before.id,
-        summary: `Mise à jour de la photo de profil de ${before.name}`,
-        before: { presente: Boolean(before.profilePicture) },
-        after: { presente: true }
-      });
       return updated;
     });
 
@@ -420,17 +411,6 @@ router.delete('/profile-picture', async (req, res) => {
           createdAt: true
         },
       });
-      if (before.profilePicture) {
-        await writeAuditLog(tx, {}, {
-          actor: before,
-          action: 'DELETE',
-          entity: 'PHOTO_PROFIL',
-          entityId: before.id,
-          summary: `Suppression de la photo de profil de ${before.name}`,
-          before: { presente: true },
-          after: { presente: false }
-        });
-      }
       return updated;
     });
 
@@ -471,15 +451,6 @@ router.put('/change-password', async (req, res) => {
       await tx.user.update({
         where: { id: user.id },
         data: { password: hashedPassword },
-      });
-      await writeAuditLog(tx, {}, {
-        actor: user,
-        action: 'UPDATE',
-        entity: 'UTILISATEUR',
-        entityId: user.id,
-        summary: `Modification du mot de passe de ${user.name}`,
-        before: { motDePasseModifie: false },
-        after: { motDePasseModifie: true }
       });
     });
 
@@ -711,21 +682,6 @@ router.post('/reset-password', async (req, res) => {
         where: { id: resetToken.userId },
         data: { password: hashedPassword }
       });
-      await writeAuditLog(tx, {}, {
-        actor: {
-          id: resetToken.user.id,
-          name: resetToken.user.name,
-          email: resetToken.user.email,
-          role: resetToken.user.role
-        },
-        action: 'UPDATE',
-        entity: 'UTILISATEUR',
-        entityId: resetToken.userId,
-        summary: `Réinitialisation du mot de passe de ${resetToken.user.name}`,
-        before: { motDePasseModifie: false },
-        after: { motDePasseModifie: true }
-      });
-
       // Marquer le token comme utilisé
       await tx.passwordResetToken.update({
         where: { id: resetToken.id },

@@ -218,6 +218,26 @@ router.post('/', authenticate, requireRole(['ADMIN', 'INSERTEUR']), async (req, 
         }
       });
 
+      await tx.paymentCounterSnapshot.createMany({
+        data: factures.map((facture) => ({
+          batchId: newBatch.id,
+          sourceFactureId: facture.id,
+          proprieteId: facture.compteur.proprieteId,
+          compteurId: facture.compteur.id,
+          proprieteRg: facture.compteur.propriete.rg,
+          proprieteNom: facture.compteur.propriete.nomPropriete,
+          quartier: facture.compteur.propriete.quartier,
+          localisation: facture.compteur.propriete.localisation,
+          numeroCompteur: facture.compteur.numeroCompteur,
+          typeCompteur: facture.compteur.typeCompteur,
+          numeroFacture: facture.numeroFacture,
+          mois: facture.mois,
+          annee: facture.annee,
+          montant: facture.montant,
+          consommationKwh: facture.consommationKwh
+        }))
+      });
+
       const facturesGroupes = factures.reduce((acc, facture) => {
         const key = facture.numeroFacture;
         if (!acc[key]) {
